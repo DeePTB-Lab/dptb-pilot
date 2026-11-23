@@ -1,0 +1,21 @@
+{
+  "name": "dptb-pilot-full",
+  "version": "0.1.0",
+  "description": "Serverless DPTB Pilot tools, local workflows, RAG, Bohrium jobs, and artifacts for Codex.",
+  "author": {"name": "DeePTB Pilot"},
+  "repository": "https://github.com/DeePTB-Lab/dptb-pilot",
+  "license": "GPL-3.0-only",
+  "keywords": ["deeptb", "materials", "bohrium", "rag", "scientific-computing"],
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "DPTB Pilot Full",
+    "shortDescription": "Serverless DPTB scientific workflows and remote jobs.",
+    "longDescription": "Runs DPTB Pilot tools in the local Codex workspace without a deployed MCP or backend server, while preserving RAG, workflow approval, DAG execution, Bohrium submission, and artifact tracking.",
+    "developerName": "DeePTB Pilot",
+    "category": "Engineering",
+    "capabilities": ["Interactive", "Read", "Write"],
+    "defaultPrompt": ["Run this scientific task through the local DPTB Pilot runtime.", "Search the DPTB knowledge base for the correct workflow.", "List and preview DPTB artifacts."]
+  }
+}
+

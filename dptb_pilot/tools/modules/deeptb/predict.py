@@ -370,6 +370,15 @@ def band_gap(
         Band and k-point indices locate the reported edges. ``all_gaps`` is a
         list of ``lower``, ``upper``, and ``width`` mappings; local-search-only
         fields are returned as ``null`` for the conventional method.
+        ``vbm_kpoint_value``, ``cbm_kpoint_value``, and ``k_target_value``
+        contain three-component [kx, ky, kz] lists, read from ``klist``
+        (Julia/legacy DeePTB) or ``kpoints`` (also ``k_points``/``kpts``).
+        The coordinates retain the input convention; DeePTB outputs use
+        fractional reciprocal coordinates. ``xlist`` is only a plotting
+        distance and is never used as a k-vector. If 3D coordinates are absent,
+        these fields are ``null``; older exports containing only ``xlist``
+        must be regenerated to obtain them. Local-search edges use the
+        selected ``k_target`` row even when other rows have equal energies.
 
     Notes
     -----

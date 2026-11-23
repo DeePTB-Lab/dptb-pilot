@@ -497,8 +497,18 @@ def _load_band_gap_input(band_structure_file_path: Path) -> Tuple[Dict[str, Any]
     if 0 in eigenvalues.shape:
         raise ValueError("'eigenvalues' must not be empty")
 
+    kpoints = _band_kpoint_values(data)
+    if kpoints is not None:
+        nk = len(kpoints)
+        if eigenvalues.shape[0] != nk and eigenvalues.shape[1] == nk:
+            eigenvalues = eigenvalues.T
+        if eigenvalues.shape[0] != nk:
+            raise ValueError("k-point count does not match either eigenvalue dimension")
+
     if "xlist" in data:
         xlist_size = np.asarray(data["xlist"]).size
+        if kpoints is not None and xlist_size != len(kpoints):
+            raise ValueError("'xlist' length does not match the 3D k-point count")
         if eigenvalues.shape[0] == xlist_size:
             pass
         elif eigenvalues.shape[1] == xlist_size:
@@ -529,12 +539,45 @@ def _as_finite_scalar(value: Any, name: str) -> float:
     return scalar
 
 
-def _energy_indices(eigenvalues: np.ndarray, energy: Optional[float]):
+def _energy_indices(
+    eigenvalues: np.ndarray, energy: Optional[float], kpoint_index: Optional[int] = None
+):
     if energy is None:
         return None, None
+    if kpoint_index is not None:
+        return kpoint_index, int(np.argmin(np.abs(eigenvalues[kpoint_index] - energy)))
     flat_index = int(np.argmin(np.abs(eigenvalues - energy)))
     kpoint_index, band_index = np.unravel_index(flat_index, eigenvalues.shape)
     return int(kpoint_index), int(band_index)
+
+
+def _band_kpoint_values(data: Mapping[str, Any], n_kpoints: Optional[int] = None):
+    """Read per-state 3D coordinates; plotting distances are not k-points."""
+    for key in ("klist", "kpoints", "k_points", "kpts"):
+        if key not in data or data[key] is None:
+            continue
+        values = np.asarray(data[key], dtype=float)
+        if values.ndim != 2 or values.shape[1] != 3 or len(values) == 0:
+            raise ValueError(
+                f"'{key}' must have shape (Nk, 3); received {values.shape}"
+            )
+        if n_kpoints is not None and len(values) != n_kpoints:
+            raise ValueError(f"'{key}' length does not match the eigenvalue k-point count")
+        if not np.all(np.isfinite(values)):
+            raise ValueError(f"'{key}' contains NaN or infinite values")
+        return values
+    return None
+
+
+def _indexed_kpoint_value(kpoint_values, kpoint_index: Optional[int]):
+    if (
+        kpoint_values is None
+        or kpoint_index is None
+        or not 0 <= int(kpoint_index) < len(kpoint_values)
+    ):
+        return None
+    value = np.asarray(kpoint_values[kpoint_index], dtype=float)
+    return value.tolist()
 
 
 def _normalize_gap_candidates(all_gaps) -> list[Dict[str, float]]:
@@ -567,6 +610,7 @@ def _unified_band_gap_result(
     status: str = "ok",
     diagnostic_message: Optional[str] = None,
     smart_result: Optional[Mapping[str, Any]] = None,
+    kpoint_values=None,
 ):
     """Build the stable public result shape shared by all calculation paths."""
     lower = None if gap_lower is None else float(gap_lower)
@@ -578,9 +622,19 @@ def _unified_band_gap_result(
     if center is not None:
         distance = 0.0 if inside else min(abs(lower - fermi_level), abs(upper - fermi_level))
 
-    vbm_kpoint_index, vbm_band_index = _energy_indices(eigenvalues, lower)
-    cbm_kpoint_index, cbm_band_index = _energy_indices(eigenvalues, upper)
     smart_result = smart_result or {}
+    k_target = smart_result.get("k_target")
+    if k_target is not None:
+        if (
+            not isinstance(k_target, (int, np.integer))
+            or not 0 <= k_target < len(eigenvalues)
+        ):
+            raise ValueError("k_target must be a valid eigenvalue row index")
+        k_target = int(k_target)
+    # Local search selects a specific row. Equal energies elsewhere must not
+    # move the reported band edges to a different k-point.
+    vbm_kpoint_index, vbm_band_index = _energy_indices(eigenvalues, lower, k_target)
+    cbm_kpoint_index, cbm_band_index = _energy_indices(eigenvalues, upper, k_target)
 
     return {
         "band_gap": float(gap),
@@ -590,6 +644,8 @@ def _unified_band_gap_result(
         "cbm_band_index": cbm_band_index,
         "vbm_kpoint_index": vbm_kpoint_index,
         "cbm_kpoint_index": cbm_kpoint_index,
+        "vbm_kpoint_value": _indexed_kpoint_value(kpoint_values, vbm_kpoint_index),
+        "cbm_kpoint_value": _indexed_kpoint_value(kpoint_values, cbm_kpoint_index),
         "gap_lower": lower,
         "gap_upper": upper,
         "gap_width": float(gap),
@@ -604,7 +660,8 @@ def _unified_band_gap_result(
         "is_valid": bool(is_valid),
         "status": status,
         "diagnostic_message": diagnostic_message,
-        "k_target": smart_result.get("k_target"),
+        "k_target": k_target,
+        "k_target_value": _indexed_kpoint_value(kpoint_values, k_target),
         "energy_window_min": smart_result.get("energy_window_min"),
         "energy_window_max": smart_result.get("energy_window_max"),
     }
@@ -653,7 +710,11 @@ def _band_gap(band_structure_file_path: Path,
         ``gap_lower``/``gap_upper`` and use the input energy reference. Missing
         edges and indices are returned as ``None`` rather than omitted. The
         result also reports the Fermi-level source, selected method, validity,
-        status, and smart-search diagnostics.
+        status, and smart-search diagnostics. ``vbm_kpoint_value``,
+        ``cbm_kpoint_value``, and ``k_target_value`` are three-component
+        coordinates from ``klist``/``kpoints`` (or ``k_points``/``kpts``),
+        retaining the input coordinate convention. They are ``None`` if
+        unavailable. The plotting distances in ``xlist`` are never k-vectors.
 
     Raises
     ------
@@ -676,6 +737,7 @@ def _band_gap(band_structure_file_path: Path,
         raise ValueError("n_atoms must be a positive integer")
 
     data, eig = _load_band_gap_input(band_structure_file_path)
+    kpoint_values = _band_kpoint_values(data, eig.shape[0])
     use_smart_band_gap = (
         calculation_method == "smart"
         or calculation_method == "auto" and pseudo_fermi_level is not None
@@ -724,6 +786,7 @@ def _band_gap(band_structure_file_path: Path,
                     "The reference Fermi level does not split the supplied "
                     "eigenvalues into occupied and unoccupied states."
                 ),
+                kpoint_values=kpoint_values,
             )
 
         vbm = float(np.max(energies[valence_mask]))
@@ -735,6 +798,7 @@ def _band_gap(band_structure_file_path: Path,
             calculation_method="fermi",
             gap_lower=vbm,
             gap_upper=cbm,
+            kpoint_values=kpoint_values,
         )
 
     atol = 1e-3 if smart_band_gap_atol is None else _as_finite_scalar(
@@ -768,6 +832,7 @@ def _band_gap(band_structure_file_path: Path,
         status="ok" if is_valid else smart_result.get("type", "gap_not_found"),
         diagnostic_message=smart_result.get("diagnostic_message"),
         smart_result=smart_result,
+        kpoint_values=kpoint_values,
     )
 
 
@@ -850,6 +915,19 @@ def _band_predict(
         output_bandstructure_path = output_bandstructure_path.with_suffix(".npz")
         if not output_bandstructure_path.is_file():
             raise RuntimeError(f"Band structure export did not create {output_bandstructure_path}")
+
+        # Some DeePTB versions omit kpoints from BandStructureData.export().
+        # Persist the actual sampling coordinates in eigenvalue row order.
+        payload, exported_eigenvalues = _load_band_gap_input(output_bandstructure_path)
+        kpoints = getattr(band_data, "kpoints", None)
+        if kpoints is None:
+            kpoints = tbsystem.band.klist
+        if kpoints is None:
+            raise RuntimeError("Computed band structure does not contain 3D k-points")
+        payload["kpoints"] = _band_kpoint_values(
+            {"kpoints": kpoints}, exported_eigenvalues.shape[0]
+        )
+        np.savez(output_bandstructure_path, **payload)
 
         band_img_filename = f"band_{timestamp}.png"
         output_band_img_path = work_dir / band_img_filename

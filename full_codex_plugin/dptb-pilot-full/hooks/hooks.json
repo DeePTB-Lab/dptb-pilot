@@ -1,0 +1,8 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "powershell -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$PLUGIN_ROOT/hooks/run.ps1\" user-prompt"}]}],
+    "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "powershell -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$PLUGIN_ROOT/hooks/run.ps1\" pre-tool"}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "powershell -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$PLUGIN_ROOT/hooks/run.ps1\" stop"}]}]
+  }
+}
+

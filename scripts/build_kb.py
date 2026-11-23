@@ -172,21 +172,15 @@ def process_text_file(file_path, type_label="doc"):
         
     return chunks
 
-def build_knowledge_base():
+def build_knowledge_base(model_path=None, index_path=None, api_impl=None):
     print("Initializing embedding model...")
-    model = SentenceTransformer(EMBEDDING_MODEL)
+    model = SentenceTransformer(model_path, local_files_only=True) if model_path else SentenceTransformer(EMBEDDING_MODEL)
 
-    print(f"Initializing ChromaDB at {CHROMA_DB_PATH}...")
-    client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
+    from dptb_pilot.tools.modules.knowledge.storage import persistent_client
+    target = index_path or CHROMA_DB_PATH
+    print(f"Initializing ChromaDB at {target}...")
+    client = persistent_client(target, api_impl)
     
-    try:
-        client.delete_collection(name=COLLECTION_NAME)
-        print(f"Deleted existing collection: {COLLECTION_NAME}")
-    except Exception:
-        pass
-
-    collection = client.create_collection(name=COLLECTION_NAME)
-
     documents = []
     metadatas = []
     ids = []
@@ -264,6 +258,22 @@ def build_knowledge_base():
                     print(f"Error processing PDF {file_path}: {e}")
 
     print(f"Found {len(documents)} chunks. Generating embeddings and storing...")
+    if not documents:
+        client._system.stop()
+        raise RuntimeError('No knowledge documents found; existing collection retained')
+    try:
+        client.delete_collection(name=COLLECTION_NAME)
+    except Exception:
+        pass
+    # Windows wheel HNSW SIMD operations can crash this process. For immutable
+    # full-plugin generations, keep all records in Chroma's persisted log and
+    # exact-search buffer. Reopening replays the log. Size it from the corpus,
+    # not a magic upper bound that could silently re-enable the native path.
+    buffered = api_impl == 'chromadb.api.segment.SegmentAPI' and index_path is not None
+    collection = client.create_collection(name=COLLECTION_NAME, embedding_function=None,
+        metadata={'hnsw:batch_size': max(3, len(documents) + 1),
+                  'hnsw:sync_threshold': max(3, len(documents) + 1),
+                  'hnsw:num_threads': 1} if buffered else None)
     
     batch_size = 100
     for i in range(0, len(documents), batch_size):
@@ -282,6 +292,10 @@ def build_knowledge_base():
         print(f"Processed batch {i // batch_size + 1}/{(len(documents) + batch_size - 1) // batch_size}")
 
     print("Knowledge base built successfully!")
+    count = collection.count()
+    client._system.stop()
+    return {"chunk_count": count, "expected_count": len(documents),
+            "retrieval_mode": "chroma_buffered_exact" if buffered else "hnsw"}
 
 if __name__ == "__main__":
     ensure_git_repo(REPO_PATH, "https://github.com/deepmodeling/DeePTB.git")

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "workspace_root": ".",
+  "python_path": "C:/Users/you/.venv/Scripts/python.exe",
+  "active_profile": "local",
+  "profiles": {
+    "local": {"type": "local"},
+    "bohrium-main": {
+      "type": "bohrium",
+      "username": "user@example.com",
+      "project_id": "123",
+      "image_name": "registry.dp.tech/dptech/dp/native/prod-35271/dptb-pilot-test:0.2",
+      "scass_type": "c2_m4_cpu",
+      "platform": "ali",
+      "resources": {"group_size": 1}
+    },
+    "slurm-main": {
+      "type": "slurm",
+      "hostname": "cluster.example.org",
+      "username": "user",
+      "remote_root": "/scratch/user/dptb",
+      "key_filename": "C:/Users/you/.ssh/id_ed25519",
+      "resources": {"number_node": 1, "cpu_per_node": 4}
+    }
+  },
+  "workflow_mode": "auto",
+  "strict_scientific_routing": true,
+  "max_parallelism": 4,
+  "poll_interval_seconds": 30,
+  "submission_recovery_grace_seconds": 180,
+  "continuation": {"enabled": true, "native_fallback": true, "codex_path": null}
+}
+
