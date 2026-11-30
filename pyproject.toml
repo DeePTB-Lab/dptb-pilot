@@ -28,7 +28,8 @@ dependencies = [
     "tensorboard>=2.18,<2.20",
     "httpx[socks]",
     "dpdata",
-    "matplotlib"
+    "matplotlib",
+    "ase"
 ]
 
 [tool.uv]
