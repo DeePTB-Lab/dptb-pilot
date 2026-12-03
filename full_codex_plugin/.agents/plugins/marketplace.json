@@ -1,0 +1,12 @@
+{
+  "name": "dptb-pilot-full-local",
+  "interface": {"displayName": "DPTB Pilot Full"},
+  "plugins": [
+    {
+      "name": "dptb-pilot-full",
+      "source": {"source": "local", "path": "./dptb-pilot-full"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+      "category": "Engineering"
+    }
+  ]
+}

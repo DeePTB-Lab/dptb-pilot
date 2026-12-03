@@ -3,10 +3,23 @@ import sys
 import types
 from pathlib import Path
 
+import jsonschema
 import numpy as np
 import pytest
 
 from dptb_pilot.tools.modules.abacus import core
+
+
+def _write_band_log(output, points, *, fermi_level=0.5):
+    rows = "\n".join(
+        f"{i} {x} {y} {z} 1.0" for i, (x, y, z) in enumerate(points, 1)
+    )
+    (output / "running_nscf.log").write_text(
+        f"K-POINTS DIRECT COORDINATES\n"
+        f" KPOINTS DIRECT_X DIRECT_Y DIRECT_Z WEIGHT\n{rows}\n\n"
+        f"EFERMI = {fermi_level} eV\n",
+        encoding="utf-8",
+    )
 
 
 def test_prepare_run_directory_updates_stru_pp_and_orb_filenames(tmp_path):
@@ -227,7 +240,7 @@ def test_run_abacus_scf_nscf_switches_input_and_kpt(monkeypatch, tmp_path):
 def test_abacus_band_gap_reads_text_band_format(tmp_path, use_work_directory):
     output = tmp_path / "OUT.ABACUS"
     output.mkdir()
-    (output / "running_nscf.log").write_text("EFERMI = 0.5 eV\n", encoding="utf-8")
+    _write_band_log(output, [[0.0, 0.0, 0.0], [0.125, 0.25, 0.5]])
     np.savetxt(
         output / "BANDS_1.dat",
         np.array([[1, 0.0, 0.2, 0.9], [2, 1.0, 0.3, 1.1]]),
@@ -238,6 +251,10 @@ def test_abacus_band_gap_reads_text_band_format(tmp_path, use_work_directory):
     assert result["vbm"] == pytest.approx(-0.2)
     assert result["cbm"] == pytest.approx(0.4)
     assert result["band_gap"] == pytest.approx(0.6)
+    assert result["vbm_kpoint_index"] == 1
+    assert result["cbm_kpoint_index"] == 0
+    assert result["vbm_kpoint_value"] == pytest.approx([0.125, 0.25, 0.5])
+    assert result["cbm_kpoint_value"] == pytest.approx([0.0, 0.0, 0.0])
 
 
 @pytest.mark.parametrize("use_work_directory", [False, True])
@@ -260,7 +277,7 @@ def test_abacus_band_plot_accepts_work_or_output_directory(
 def test_abacus_smart_band_gap_adapts_text_bands_for_deeptb(monkeypatch, tmp_path):
     output = tmp_path / "OUT.ABACUS"
     output.mkdir()
-    (output / "running_nscf.log").write_text("EFERMI = 0.5\n", encoding="utf-8")
+    _write_band_log(output, [[0.0, 0.0, 0.0], [0.125, 0.25, 0.5]])
     np.savetxt(
         output / "BANDS_1.dat",
         np.array([[1, 0.0, 0.1, 0.9], [2, 1.0, 0.2, 1.0]]),
@@ -273,7 +290,11 @@ def test_abacus_smart_band_gap_adapts_text_bands_for_deeptb(monkeypatch, tmp_pat
 
     def fake_smart_band_gap(eig, fermi_level, atol, max_diff):
         captured.update(eig=eig, fermi_level=fermi_level, atol=atol, max_diff=max_diff)
-        return {"gap_lower": 0.2, "gap_upper": 0.9, "gap_width": 0.7}
+        return {
+            "gap_lower": 0.2,
+            "gap_upper": 0.9,
+            "gap_width": 0.7,
+        }
 
     fake_band_module.smart_band_gap = fake_smart_band_gap
     monkeypatch.setitem(
@@ -296,3 +317,86 @@ def test_abacus_smart_band_gap_adapts_text_bands_for_deeptb(monkeypatch, tmp_pat
     assert result["band_gap"] == pytest.approx(0.7)
     assert result["vbm"] == pytest.approx(-0.3)
     assert result["cbm"] == pytest.approx(0.4)
+    assert result["vbm_kpoint_index"] == 1
+    assert result["cbm_kpoint_index"] == 0
+    assert result["vbm_kpoint_value"] == pytest.approx([0.125, 0.25, 0.5])
+    assert result["cbm_kpoint_value"] == pytest.approx([0.0, 0.0, 0.0])
+    assert result["k_target_value"] is None
+
+
+def test_abacus_coordinates_follow_band_ids_and_final_direct_table(tmp_path):
+    (tmp_path / "running_nscf.log").write_text(
+        "KPOINTS DIRECT_X DIRECT_Y DIRECT_Z WEIGHT\n"
+        "1 0.9 0.9 0.9 1\n2 0.8 0.8 0.8 1\n\n"
+        "KPOINTS CARTESIAN_X CARTESIAN_Y CARTESIAN_Z WEIGHT\n"
+        "1 9 8 7 1\n2 6 5 4 1\n\n"
+        "KPOINTS DIRECT_X DIRECT_Y DIRECT_Z WEIGHT\n"
+        "1 0 0 0 1\n2 1.25D-1 -2.5E-1 0.5 1\n\n"
+        "EFERMI = 0.5\n", encoding="utf-8",
+    )
+    np.savetxt(tmp_path / "BANDS_1.dat", [[2, 5.5, 0.3, 1.1], [1, 8.5, 0.2, 0.9]])
+
+    result = core._abacus_band_gap(tmp_path)
+
+    assert result["vbm_kpoint_index"] == 0
+    assert result["cbm_kpoint_index"] == 1
+    assert result["vbm_kpoint_value"] == [0.125, -0.25, 0.5]
+    assert result["cbm_kpoint_value"] == [0.0, 0.0, 0.0]
+
+
+def test_abacus_missing_coordinates_do_not_use_path_distance_or_scf(tmp_path):
+    (tmp_path / "running_scf.log").write_text(
+        "KPOINTS DIRECT_X DIRECT_Y DIRECT_Z WEIGHT\n1 0 0 0 1\n", encoding="utf-8"
+    )
+    (tmp_path / "running_nscf.log").write_text("EFERMI = 0.5\n", encoding="utf-8")
+    np.savetxt(tmp_path / "BANDS_1.dat", [[1, 7.5, 0.2, 0.9]])
+
+    result = core._abacus_band_gap(tmp_path)
+
+    assert result["vbm_kpoint_index"] == result["cbm_kpoint_index"] == 0
+    assert result["vbm_kpoint_value"] is result["cbm_kpoint_value"] is None
+
+
+def test_abacus_rejects_coordinate_ids_missing_from_log(tmp_path):
+    _write_band_log(tmp_path, [[0.0, 0.0, 0.0]])
+    np.savetxt(tmp_path / "BANDS_1.dat", [[2, 7.5, 0.2, 0.9]])
+    with pytest.raises(ValueError, match="K-point IDs missing"):
+        core._abacus_band_gap(tmp_path)
+
+
+def test_abacus_local_gap_keeps_target_with_repeated_edge_energies(tmp_path):
+    points = [[0.0, 0.0, 0.0], [0.1, 0.2, 0.3], [0.2, 0.4, 0.6], [0.3, 0.6, 0.9]]
+    _write_band_log(tmp_path, points, fermi_level=0.0)
+    np.savetxt(tmp_path / "BANDS_1.dat", [
+        [1, 0.0, -0.1, 0.1], [2, 2.0, -0.3, 0.3],
+        [3, 4.0, -0.1, 0.1], [4, 6.0, -0.4, 0.4],
+    ])
+
+    result = core._abacus_band_gap(tmp_path, use_smart_band_gap=True, smart_band_gap_atol=10)
+
+    assert result["k_target"] == result["vbm_kpoint_index"] == result["cbm_kpoint_index"] == 2
+    assert result["band_gap"] == pytest.approx(0.2)
+    assert result["vbm_kpoint_value"] == result["cbm_kpoint_value"] == result["k_target_value"] == points[2]
+
+
+@pytest.mark.parametrize("with_coordinates", [False, True])
+@pytest.mark.parametrize("smart", [False, True])
+def test_abacus_mcp_schema_requires_three_components(tmp_path, with_coordinates, smart):
+    from dptb_pilot.tools.init import mcp
+    from dptb_pilot.tools.modules.abacus import tools
+
+    assert tools.abacus_band_gap is not None
+    if with_coordinates:
+        _write_band_log(tmp_path, [[0.125, 0.25, 0.5]])
+    else:
+        (tmp_path / "running_nscf.log").write_text("EFERMI = 0.5\n", encoding="utf-8")
+    np.savetxt(tmp_path / "BANDS_1.dat", [[1, 8.5, 0.2, 0.9]])
+    tool = mcp.mcp._tool_manager._tools["abacus_band_gap"]
+    _, content = tool.fn_metadata.convert_result(
+        core._abacus_band_gap(tmp_path, use_smart_band_gap=smart)
+    )
+    jsonschema.validate(content, tool.fn_metadata.output_schema)
+    assert content["vbm_kpoint_value"] == ([0.125, 0.25, 0.5] if with_coordinates else None)
+    for invalid in (8.5, [0.0, 0.5], [0, 0, 0, 1]):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({**content, "vbm_kpoint_value": invalid}, tool.fn_metadata.output_schema)

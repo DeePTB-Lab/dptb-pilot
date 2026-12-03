@@ -5,6 +5,14 @@
   <p>用自然语言连接知识检索、结构处理、电子结构、分子动力学、量子输运、远程计算与结果可视化。</p>
 </div>
 
+## 介绍视频
+
+<video src="docs/intro_video.mp4" controls preload="metadata" width="100%">
+  <a href="docs/intro_video.mp4">观看 DeePTB Pilot 介绍视频</a>
+</video>
+
+[观看或下载介绍视频](docs/intro_video.mp4)（若当前 Markdown 页面不支持内嵌播放，请点击此链接）。
+
 ---
 
 ## 项目简介
@@ -13,11 +21,15 @@ DeePTB Pilot 是一个围绕 [DeePTB](https://github.com/deepmodeling/DeePTB) �
 
 用户可以通过 Web、VS Code 或 Codex，以自然语言完成从“查资料、找结构、准备输入”到“运行计算、检查参数、分析结果、下载产物”的完整闭环。当前仓库覆盖 DeePTB、ABACUS、LAMMPS、DeePMD-kit、DP-NEGF 等多个计算环节，并提供 Materials Project、COD、C2DB 和 DeePTB 本地知识库检索能力。
 
+仓库同时提供 **Codex Full 全量插件版（DPTB Pilot Full）**，将科研工具、知识库检索、工作流审批、本地/远程计算和产物管理集成到 Codex 工作区，无需单独部署 MCP 服务、FastAPI 后端或独立 LLM Agent。安装与使用见下文 [Codex 插件](#codex-插件)。相关论文的输入文件、模型和配置资源整理在 [`docs/paper_resource/`](docs/paper_resource/)。
+
 ## 系统架构
 
 ![DeePTB Pilot 系统架构图](deeptb_pilot_architecture.png)
 
-系统由研究界面、科学 Agent、MCP 科研工具和计算资源四层组成。Web UI、VS Code 扩展和 Codex 插件共享 FastAPI/WebSocket 后端；Agent 负责任务规划、工具选择、知识检索和人工确认；会话、运行记录、计算文件及远程产物由后端统一管理。
+上图展示服务端架构，由研究界面、科学 Agent、MCP 科研工具和计算资源四层组成。Web UI、VS Code 扩展和原有 Codex MCP 接入版共享 FastAPI 后端；Agent 负责任务规划、工具选择、知识检索和人工确认；会话、运行记录、计算文件及远程产物由后端统一管理。
+
+Codex Full 全量插件版采用独立的无服务部署架构：Codex 负责交互与规划，插件运行时直接调用仓库中的科研工具，并通过本地执行器或 Bohrium/Slurm 运行计算。配置、工作流状态、运行日志和产物记录保存在当前工作区的 `.dptb-pilot/` 下。
 
 ## 适用场景
 
@@ -42,7 +54,8 @@ DeePTB Pilot 是一个围绕 [DeePTB](https://github.com/deepmodeling/DeePTB) �
 - **按聊天隔离运行与排队**：每个 chat 使用独立 Agent 上下文、运行锁和 FIFO 队列，跨聊天可并发执行。
 - **带依赖的批量任务调度**：支持有向无环图（DAG）、读写资源冲突检查、并发限制及失败后继续独立任务或停止后续任务的策略。
 - **可组合的 MCP 科研工具层**：不同工具以结构化输入输出衔接，能够组合成训练、预测、弛豫和输运流水线。
-- **多客户端共享同一后端**：Web UI、VS Code 扩展和 Codex 插件复用相同的 FastAPI 会话与文件协议。
+- **多客户端共享同一后端**：Web UI、VS Code 扩展和 Codex MCP 接入版复用相同的 FastAPI 会话与文件协议。
+- **Codex Full 全量插件版**：直接在 Codex 工作区使用科研工具、RAG、工作流和远程任务管理，无需部署 Pilot 后端服务。
 - **科研结果原位可视化**：支持晶体结构、布里渊区、图片、曲线和表格等结果在交互界面中直接展示。
 - **会话、文件和产物闭环**：每个用户会话拥有独立工作区，可上传、预览、下载、删除和复用计算文件。
 
@@ -56,7 +69,9 @@ DeePTB Pilot 是一个围绕 [DeePTB](https://github.com/deepmodeling/DeePTB) �
 | `web_ui/` | React + TypeScript + Ant Design Web 客户端 |
 | `vscode_extension/` | 独立 VS Code 交互扩展与可视化适配 |
 | `codex_plugin/dptb-pilot/` | 将远程或本地 Pilot 后端接入 Codex 的插件与 MCP 适配器 |
-| `docs/paper_resource/` | ABACUS 输入、DeePTB/DeePMD 模型、训练数据划分记录与 NEGF 示例配置 |
+| `full_codex_plugin/dptb-pilot-full/` | Codex Full 全量插件版：安装向导、科研工具运行时、RAG、工作流、远程计算与产物管理 |
+| `docs/intro_video.mp4` | DeePTB Pilot 介绍视频 |
+| `docs/paper_resource/` | 相关论文配套资源：ABACUS 输入、DeePTB/DeePMD 模型、训练数据划分记录与 NEGF 配置 |
 | `scripts/build_kb.py` | 从 DeePTB 仓库、教程和论文重建 ChromaDB 知识库 |
 | `tests/` | 科研工具、远程执行、chat 队列、任务图、产物登记、客户端协议与终止逻辑测试 |
 
@@ -145,7 +160,7 @@ DeePTB Pilot 是一个围绕 [DeePTB](https://github.com/deepmodeling/DeePTB) �
 | `band_with_baseline_model` | 无需先训练模型，直接用 SK 基准模型预测结构能带 | 能带数据、能带图、费米能级 |
 | `band_predict` | 使用 DeePTB 模型、结构、k 路径和价电子配置预测能带，可指定费米能级计算的 k 网格与展宽 | 能带数据、图片与费米能级 |
 | `band_predict_with_julia` | 使用 Julia 稀疏求解器计算大体系的局域能带；要求可靠的费米能级和相应运行环境 | 局域能带数据、图片与费米能级 |
-| `band_gap` | 从 `.npz`/`.npy` 能带数据计算常规或智能局域带隙，支持参考能量和搜索容差控制 | 带隙、VBM/CBM、索引、有效性状态与诊断 |
+| `band_gap` | 从 `.npz`/`.npy` 能带数据计算常规或智能局域带隙，支持参考能量和搜索容差控制 | 带隙、VBM/CBM、能带边缘的 k 点索引和三维坐标、有效性状态与诊断 |
 | `band_compare` | 对比 DeePTB 能带与 ABACUS DFT 输出，支持费米能级对齐及额外能量偏移 | 能带对比图片 |
 | `dos_predict` | 计算 DOS/PDOS；支持高斯/洛伦兹展宽、轨道选择、外部 overlap、费米能级与 k 网格控制 | DOS 数据、DOS/PDOS 图片、费米能级 |
 | `dos_plot` | 从已有 DOS `.npz` 重新绘图，控制能量/DOS 范围、费米能级对齐和轨道投影 | DOS/PDOS 图片 |
@@ -159,6 +174,8 @@ DeePTB Pilot 是一个围绕 [DeePTB](https://github.com/deepmodeling/DeePTB) �
 `train_deeptb_model` 会检查配置中启用的数据类型、自动重写训练/验证/参考集的 `data_options.*.root`，并支持互斥的 `init_model_path` 与 `restart_model_path`。训练结束返回配置、日志、模型和输出目录，避免将包含输入数据的整个训练工作区重复下载。远程异步入口为 `submit_train_deeptb_model`。
 
 能带计算默认优先选择 `band_predict`。Julia 路径只适合大体系、费米能级可靠且只需局域能带的情况；局域能带不足以代表完整能谱。`band_gap` 在 `auto` 模式下默认使用常规费米能级方法，仅显式提供 `pseudo_fermi_level` 时选择智能方法；结果应结合 `status`、`is_valid` 和 `diagnostic_message` 解读。工具参数及结果中的费米能级字段统一使用 `fermi_level` 命名。
+
+`vbm_kpoint_value`、`cbm_kpoint_value` 和局部搜索的 `k_target_value` 返回三维 `[kx, ky, kz]`，读取 Julia/旧版 DeePTB 的 `klist` 或普通导出的 `kpoints`（兼容 `k_points`/`kpts`），并与本征值的 k 点行一一对应。坐标沿用文件约定，DeePTB 生成的文件使用倒易晶格分数坐标。`xlist` 只是绘图距离，不能代替三维坐标。普通 `band_predict` 现在会补存计算时的三维采样点；旧文件若只有 `xlist`，坐标字段返回 `null`，需重新导出/计算以获得真实坐标。
 
 ### LAMMPS、结构应变与力学任务
 
@@ -187,7 +204,9 @@ LAMMPS 工具集中在 `dptb_pilot.tools.modules.lammps`，保留单轴应变、
 | `run_abacus_scf_nscf` | 先运行 SCF，再安装 line-mode KPT 并运行 NSCF | 完整工作目录（含最终 NSCF 输入和 `OUT.ABACUS`），可直接用于 `dftio_parse` |
 | `abacus_get_fermi_level` | 从 ABACUS 输出中提取费米能级 | 费米能级 |
 | `abacus_band_plot` | 读取 `BANDS_1.dat`，以费米能级为零点绘制能带 | 能带图片 |
-| `abacus_band_gap` | 计算 ABACUS 能带带隙，可选 DeePTB 智能带隙搜索 | 带隙、VBM、CBM、候选能隙和风险标记 |
+| `abacus_band_gap` | 计算 ABACUS 能带带隙，可选 DeePTB 智能带隙搜索 | 带隙、VBM/CBM、对应三维 k 点坐标、候选能隙和风险标记 |
+
+ABACUS 的三维 k 点坐标读取同次计算运行日志中最终的 `DIRECT_X/Y/Z` 表，按 `BANDS_1.dat` 第一列的点编号匹配，返回倒易晶格分数坐标；第二列绘图距离不会用于坐标返回。日志缺少三维坐标时返回 `null`。返回的 `*_kpoint_index` 仍是从零开始的能带数据行索引。
 
 ### DP-NEGF 原子化工作流
 
@@ -367,7 +386,7 @@ VS Code 扩展支持结构化 `:::visualize` 协议：
 
 8. **跨客户端的统一科研后端**
 
-   Web、VS Code 和 Codex 不复制 Agent 逻辑，而是共享登录、聊天、会话、文件、参数确认、终止和执行配置 API，降低不同使用入口之间的行为漂移。
+   Web、VS Code 和 Codex MCP 接入版不复制 Agent 逻辑，而是共享登录、聊天、会话、文件、参数确认、终止和执行配置 API，降低不同使用入口之间的行为漂移。Codex Full 版则直接复用仓库科研工具，由 Codex 承担交互与规划。
 
 9. **可视化 payload 与专用工具解耦**
 
@@ -386,6 +405,8 @@ VS Code 扩展支持结构化 `:::visualize` 协议：
     既可以在个人工作站上运行完整软件栈，也可以将后端部署为统一服务，让客户端连接现有 Pilot 实例，并通过 Bohrium/Slurm 使用外部算力。
 
 ## 快速开始
+
+以下步骤面向 Web、VS Code 和 Codex MCP 接入版的服务端部署。使用 **Codex Full 全量插件版**可直接跳转到 [Codex 插件](#codex-插件)的安装向导，无需启动下述 MCP 和 Pilot 主服务。
 
 ### 环境要求
 
@@ -624,6 +645,35 @@ code --install-extension dptb-pilot-vscode-0.1.2.vsix --force
 
 ## Codex 插件
 
+### Codex Full：全量 Codex 插件版
+
+[`full_codex_plugin/dptb-pilot-full/`](full_codex_plugin/dptb-pilot-full/) 提供 **DPTB Pilot Full**，将 Pilot 的科研工具与工作流能力集成到 Codex 中。由 Codex 理解任务、检索资料、准备参数和分析结果，插件运行时负责实际计算、任务状态与文件产物管理，无需部署 MCP 服务、FastAPI 后端或另行配置独立 Agent 的模型接口。
+
+主要能力包括：
+
+- **科研工具直接调用**：复用仓库中的结构处理、DeePTB 训练与电子结构、ABACUS、LAMMPS、DeePMD 和 DP-NEGF 等工具；
+- **本地知识库与 RAG**：检索 DeePTB 论文、教程、文档和源码，返回带来源的知识片段，支持知识库检查与重建；
+- **工作流规划与审批**：组织带依赖关系的多步任务，审查方案和参数后执行，并保存工作流状态；
+- **本地与远程计算**：支持本地 Python 环境以及 Bohrium/Slurm profile，提交、跟踪任务并回收结果；
+- **后台等待与自动续接**：本地 runner 跟踪远程任务并推进已批准的工作流，等待和状态轮询无需调用模型；完成后续接原 Codex 会话进行结果分析；
+- **可追溯的运行与产物管理**：在工作区保存会话、任务、事件日志和产物记录，便于检查、恢复和复用结果。
+
+“全量”指科研工具与工作流能力的插件化集成；DeePTB、ABACUS、LAMMPS、DeePMD-kit 等科学软件仍需按任务安装在本机或远程计算环境中。请保留完整仓库，安装向导会检查所选环境中的依赖与工具可用性。
+
+#### 推荐使用安装向导
+
+使用无须部署 MCP 或后端服务的 `dptb-pilot-full` 时，双击 [setup.bat](full_codex_plugin/dptb-pilot-full/setup.bat)，输入已有 Python 3.11+ 环境目录，即可进入检查并按提示完成配置与插件安装。支持 Conda、venv 目录和 `python.exe` 路径；依赖补装、知识库初始化及 Bohrium 配置由向导提示选择。
+
+也可以在仓库根目录直接指定环境：
+
+```powershell
+.\full_codex_plugin\dptb-pilot-full\setup.bat -PythonPath "C:\path\to\existing-env"
+```
+
+只检查时追加 `-CheckOnly -NonInteractive`。完成后在 Codex 中打开向导显示的工作区，新建对话并输入：“请使用 DPTB Pilot Full 检查环境和知识库，再帮我制定计算方案。”详见 [完整版使用说明](full_codex_plugin/dptb-pilot-full/README_zh.md)，手动安装步骤位于该文档末尾。
+
+### 原有 MCP 接入版本
+
 `codex_plugin/dptb-pilot/` 提供 headless Codex 接入，通过 stdio MCP 复用同一 FastAPI 后端。插件已覆盖连接 profile、多 chat、异步 FIFO、并行依赖图、工作流审批、参数确认、Local/Bohrium/Slurm 配置、token/计费汇总、多文件操作、artifact staging/download、原生图片/文本资源和 MatterViz 导出。`dptb_ask` 保留为 submit + wait 兼容入口。
 
 配置使用 v2 结构并自动迁移旧扁平格式，默认后端为 `http://localhost:50003`。Bohrium 密码只进入操作系统凭据库。`dptb://file/...` 和 `dptb://artifact/...` 资源可由 Codex 直接选择和展示。
@@ -725,9 +775,9 @@ uv run python scripts/build_kb.py
 
 该操作会读取或克隆 DeePTB 仓库、解析教程和论文、重新生成 embedding，并重建 `dptb_pilot/tools/data/chroma_db`。
 
-## 示例输入与模型资源
+## 相关论文资源
 
-[`docs/paper_resource/`](docs/paper_resource/) 提供仓库配套资源，可用作输入格式和工作流参考：
+[`docs/paper_resource/`](docs/paper_resource/) 存放 **DeePTB Pilot 相关论文的配套资源**，包括计算输入、模型文件、数据集划分记录和输运配置，可用于理解论文中的计算设置、准备复现实验，以及参考输入格式和工作流：
 
 | 资源 | 内容 |
 | --- | --- |
@@ -755,8 +805,10 @@ uv run python scripts/build_kb.py
 - [Web 使用指南](docs/USAGE.md)
 - [VS Code 与 MatterViz 可视化设计](docs/visualization-vscode-matterviz.md)
 - [VS Code 扩展说明](vscode_extension/README.md)
-- [Codex 插件说明](codex_plugin/dptb-pilot/README.md)
-- [示例输入与模型资源](docs/paper_resource/)
+- [Codex Full 全量插件版说明](full_codex_plugin/dptb-pilot-full/README_zh.md)
+- [Codex MCP 接入版说明](codex_plugin/dptb-pilot/README.md)
+- [介绍视频](docs/intro_video.mp4)
+- [相关论文配套资源](docs/paper_resource/)
 - [DeePTB 官方仓库](https://github.com/deepmodeling/DeePTB)
 
 ## 许可证

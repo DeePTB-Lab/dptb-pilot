@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TypedDict
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 
 class ModelResult(TypedDict):
@@ -62,6 +62,8 @@ class BandGapResult(TypedDict):
     cbm_band_index: Optional[int]
     vbm_kpoint_index: Optional[int]
     cbm_kpoint_index: Optional[int]
+    vbm_kpoint_value: Optional[Tuple[float, float, float]]
+    cbm_kpoint_value: Optional[Tuple[float, float, float]]
     gap_lower: Optional[float]
     gap_upper: Optional[float]
     gap_width: float
@@ -77,6 +79,7 @@ class BandGapResult(TypedDict):
     status: str
     diagnostic_message: Optional[str]
     k_target: Optional[int]
+    k_target_value: Optional[Tuple[float, float, float]]
     energy_window_min: Optional[float]
     energy_window_max: Optional[float]
 

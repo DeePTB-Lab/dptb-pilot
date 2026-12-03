@@ -16,6 +16,7 @@ dependencies = [
     "bohr-agent-sdk",
     "python-dotenv",
     "chromadb",
+    "chroma-hnswlib==0.7.6; sys_platform == 'win32'",
     "sentence-transformers",
     "opentelemetry-sdk<1.39.0",
     "pypdf",
@@ -24,9 +25,11 @@ dependencies = [
     "typing-extensions",
     "pymatgen",
     "torch",
+    "tensorboard>=2.18,<2.20",
     "httpx[socks]",
     "dpdata",
-    "matplotlib"
+    "matplotlib",
+    "ase"
 ]
 
 [tool.uv]

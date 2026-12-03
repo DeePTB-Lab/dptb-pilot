@@ -69,6 +69,8 @@ my_work
 C40*
 nul
 label_example
+.dptb-pilot
+bohr_test
 
 # Model
 *.pth
@@ -88,3 +90,5 @@ label_example
 
 # other packages
 negfflow
+
+docs/promo_video*

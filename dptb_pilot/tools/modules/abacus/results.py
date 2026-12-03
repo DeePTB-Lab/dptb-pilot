@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any, List, TypedDict
+from typing import Any, List, Optional, Tuple, TypedDict
 
 
 class AbacusRunResult(TypedDict):
@@ -18,13 +18,19 @@ class BandPlotResult(TypedDict):
 
 class BandGapResult(TypedDict, total=False):
     band_gap: float
-    vbm: float
-    cbm: float
-    gap_lower: float
-    gap_upper: float
-    gap_width: float
-    gap_center: float
-    distance_to_fermi: float
-    fermi_inside_gap: bool
-    all_gaps: List[Any]
-    risky: bool
+    vbm: Optional[float]
+    cbm: Optional[float]
+    vbm_kpoint_index: Optional[int]
+    cbm_kpoint_index: Optional[int]
+    vbm_kpoint_value: Optional[Tuple[float, float, float]]
+    cbm_kpoint_value: Optional[Tuple[float, float, float]]
+    gap_lower: Optional[float]
+    gap_upper: Optional[float]
+    gap_width: Optional[float]
+    gap_center: Optional[float]
+    distance_to_fermi: Optional[float]
+    fermi_inside_gap: Optional[bool]
+    all_gaps: Optional[List[Any]]
+    risky: Optional[bool]
+    k_target: Optional[int]
+    k_target_value: Optional[Tuple[float, float, float]]
