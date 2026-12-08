@@ -177,6 +177,12 @@ def abacus_band_gap(
     -------
     BandGapResult
         Band-gap edges, width, and smart-search diagnostics when requested.
+        ``vbm_kpoint_value``, ``cbm_kpoint_value``, and ``k_target_value`` are
+        three-component fractional reciprocal [kx, ky, kz] lists from the
+        final DIRECT_X/Y/Z table in the running log (NSCF preferred), matched
+        to ``BANDS_1.dat`` by k-point ID. The second BANDS column is only a
+        plotting distance. Missing 3D coordinates are returned as ``null``.
+        Indices are zero-based eigenvalue row indices, not ABACUS point IDs.
     """
     return _abacus_band_gap(
         abacus_out_path,

@@ -234,8 +234,8 @@ def _resolve_abacus_output(abacus_out_path: Path) -> Path:
     return output if output.is_dir() else path
 
 
-def _abacus_get_fermi_level(abacus_out_path: Path):
-    """Extract EFERMI, preferring the NSCF log."""
+def _abacus_log_path(abacus_out_path: Path) -> Path:
+    """Select the log belonging to the final calculation, preferring NSCF."""
     abacus_out_path = _resolve_abacus_output(abacus_out_path)
     nscf_log = abacus_out_path / "running_nscf.log"
     if nscf_log.exists():
@@ -246,6 +246,12 @@ def _abacus_get_fermi_level(abacus_out_path: Path):
             raise FileNotFoundError("No running_nscf.log or running_*.log was found")
         log_file = sorted(log_files, key=lambda path: ("scf" not in path.name, path.name))[0]
 
+    return log_file
+
+
+def _abacus_get_fermi_level(abacus_out_path: Path):
+    """Extract EFERMI, preferring the NSCF log."""
+    log_file = _abacus_log_path(abacus_out_path)
     pattern = re.compile(r"EFERMI\s*=\s*([-\d.Ee+]+)")
     with log_file.open("r", encoding="utf-8", errors="replace") as file:
         for line in file:
@@ -256,7 +262,7 @@ def _abacus_get_fermi_level(abacus_out_path: Path):
 
 
 def _load_abacus_bands(abacus_out_path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Load ABACUS text bands as k-path coordinates and ``(Nk, Nband)`` energies."""
+    """Load ABACUS plotting distances and ``(Nk, Nband)`` energies."""
     band_file = _resolve_abacus_output(abacus_out_path) / "BANDS_1.dat"
     if not band_file.exists():
         raise FileNotFoundError(f"ABACUS band file not found: {band_file}")
@@ -266,6 +272,57 @@ def _load_abacus_bands(abacus_out_path: Path) -> tuple[np.ndarray, np.ndarray]:
             f"Invalid ABACUS band data shape {data.shape}; expected index, k-path, and bands"
         )
     return data[:, 1], data[:, 2:]
+
+
+def _load_abacus_kpoints(abacus_out_path: Path) -> Optional[np.ndarray]:
+    """Read fractional reciprocal coordinates, aligned by BANDS_1.dat IDs.
+
+    The second BANDS column is a plotting distance, not a 3D coordinate.
+    ABACUS logs the actual points in DIRECT_X/Y/Z tables; the final table
+    reflects the points after symmetry processing. Never use Cartesian or
+    atom-coordinate tables, or a different calculation's SCF log.
+    """
+    log_file = _abacus_log_path(abacus_out_path)
+    coordinates = None
+    reading = False
+    with log_file.open("r", encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            fields = line.split()
+            if fields[:4] == ["KPOINTS", "DIRECT_X", "DIRECT_Y", "DIRECT_Z"]:
+                coordinates = {}
+                reading = True
+                continue
+            if not reading:
+                continue
+            if not fields or not fields[0].isdigit():
+                reading = False
+                continue
+            if len(fields) < 4:
+                raise ValueError(f"Incomplete k-point row in {log_file.name}: {line.strip()}")
+            point_id = int(fields[0])
+            if point_id in coordinates:
+                raise ValueError(f"Duplicate k-point ID {point_id} in {log_file.name}")
+            coordinates[point_id] = [
+                float(v.replace("D", "E").replace("d", "e")) for v in fields[1:4]
+            ]
+
+    if coordinates is None:
+        return None
+    band_file = _resolve_abacus_output(abacus_out_path) / "BANDS_1.dat"
+    band_ids = np.loadtxt(band_file, usecols=0, ndmin=1)
+    if (
+        not np.all(np.isfinite(band_ids))
+        or np.any(band_ids < 1)
+        or np.any(band_ids != np.floor(band_ids))
+    ):
+        raise ValueError("BANDS_1.dat must contain positive integer k-point IDs")
+    missing = [int(index) for index in band_ids if int(index) not in coordinates]
+    if missing:
+        raise ValueError(f"K-point IDs missing from {log_file.name}: {missing}")
+    values = np.asarray([coordinates[int(index)] for index in band_ids], dtype=float)
+    if not np.all(np.isfinite(values)):
+        raise ValueError(f"K-point coordinates in {log_file.name} must be finite")
+    return values
 
 
 def _abacus_band_plot(abacus_out_path: Path, emin: float = None, emax: float = None):
@@ -298,6 +355,22 @@ def _abacus_band_gap(
     """Calculate a conventional or DeePTB smart gap from ABACUS text bands."""
     fermi_level = _abacus_get_fermi_level(abacus_out_path)["fermi_level"]
     _, bands = _load_abacus_bands(abacus_out_path)
+    kpoint_values = _load_abacus_kpoints(abacus_out_path)
+
+    def get_edge_location(energy, k_target=None):
+        if energy is None:
+            return None, None
+        if k_target is None:
+            flat_index = int(np.argmin(np.abs(bands - energy)))
+            kpoint_index, _ = np.unravel_index(flat_index, bands.shape)
+        else:
+            kpoint_index = k_target
+        return int(kpoint_index), get_kpoint_value(kpoint_index)
+
+    def get_kpoint_value(kpoint_index):
+        if kpoint_values is None or kpoint_index is None:
+            return None
+        return kpoint_values[int(kpoint_index)].tolist()
 
     if use_smart_band_gap:
         # Local import avoids a module cycle: DeePTB band plotting also uses the
@@ -311,12 +384,40 @@ def _abacus_band_gap(
             max_diff=smart_band_gap_max_diff,
         )
         if smart_result is None:
-            return {"band_gap": 0.0, "vbm": None, "cbm": None}
+            return {
+                "band_gap": 0.0,
+                "vbm": None,
+                "cbm": None,
+                "vbm_kpoint_index": None,
+                "cbm_kpoint_index": None,
+                "vbm_kpoint_value": None,
+                "cbm_kpoint_value": None,
+                "k_target": None,
+                "k_target_value": None,
+            }
+        lower = smart_result.get("gap_lower")
+        upper = smart_result.get("gap_upper")
+        k_target = smart_result.get("k_target")
+        if k_target is not None:
+            if (
+                not isinstance(k_target, (int, np.integer))
+                or not 0 <= k_target < len(bands)
+            ):
+                raise ValueError("k_target must be a valid eigenvalue row index")
+            k_target = int(k_target)
+        vbm_kpoint_index, vbm_kpoint_value = get_edge_location(lower, k_target)
+        cbm_kpoint_index, cbm_kpoint_value = get_edge_location(upper, k_target)
         return {
             **smart_result,
             "band_gap": float(smart_result["gap_width"]),
-            "vbm": float(smart_result["gap_lower"] - fermi_level),
-            "cbm": float(smart_result["gap_upper"] - fermi_level),
+            "vbm": None if lower is None else float(lower - fermi_level),
+            "cbm": None if upper is None else float(upper - fermi_level),
+            "vbm_kpoint_index": vbm_kpoint_index,
+            "cbm_kpoint_index": cbm_kpoint_index,
+            "vbm_kpoint_value": vbm_kpoint_value,
+            "cbm_kpoint_value": cbm_kpoint_value,
+            "k_target": k_target,
+            "k_target_value": get_kpoint_value(k_target),
         }
 
     bands_relative = bands - fermi_level
@@ -324,7 +425,32 @@ def _abacus_band_gap(
     conduction = energies[energies > 0]
     valence = energies[energies <= 0]
     if conduction.size == 0 or valence.size == 0:
-        return {"band_gap": 0.0, "vbm": None, "cbm": None}
+        return {
+            "band_gap": 0.0,
+            "vbm": None,
+            "cbm": None,
+            "vbm_kpoint_index": None,
+            "cbm_kpoint_index": None,
+            "vbm_kpoint_value": None,
+            "cbm_kpoint_value": None,
+            "k_target": None,
+            "k_target_value": None,
+        }
     cbm = float(np.min(conduction))
     vbm = float(np.max(valence))
-    return {"band_gap": cbm - vbm, "vbm": vbm, "cbm": cbm}
+    vbm_kpoint_index, vbm_kpoint_value = get_edge_location(vbm + fermi_level)
+    cbm_kpoint_index, cbm_kpoint_value = get_edge_location(cbm + fermi_level)
+    return {
+        "band_gap": cbm - vbm,
+        "vbm": vbm,
+        "cbm": cbm,
+        "gap_lower": vbm + fermi_level,
+        "gap_upper": cbm + fermi_level,
+        "gap_width": cbm - vbm,
+        "vbm_kpoint_index": vbm_kpoint_index,
+        "cbm_kpoint_index": cbm_kpoint_index,
+        "vbm_kpoint_value": vbm_kpoint_value,
+        "cbm_kpoint_value": cbm_kpoint_value,
+        "k_target": None,
+        "k_target_value": None,
+    }

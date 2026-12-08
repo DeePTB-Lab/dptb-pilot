@@ -2,19 +2,27 @@ from pathlib import Path
 import asyncio
 
 import numpy as np
+import pytest
 
 from dptb_pilot.tools.modules.deeptb.submodules import band as band_module
 
 
 class FakeBandData:
+    eigenvalues = np.array([[-1.0, 1.4, 2.0], [-0.8, 1.6, 2.2]])
+    kpoints = np.array([[0.0, 0.0, 0.0], [0.125, 0.25, 0.5]])
+
     def export(self, output_path):
-        np.savez(str(output_path) + ".npz", eigenvalues=np.zeros((2, 3)))
+        # Reproduce the upstream exporter that drops the 3D coordinates.
+        np.savez(str(output_path) + ".npz", eigenvalues=self.eigenvalues,
+                 xlist=[0.0, 7.5], fermi_level=1.25, labels=["G", "X"])
 
     def plot(self, filename, **_kwargs):
         Path(filename).write_bytes(b"png")
 
 
 class FakeBandAccessor:
+    klist = FakeBandData.kpoints
+
     def set_kpath(self, **_kwargs):
         pass
 
@@ -33,7 +41,8 @@ class FakeTBSystem:
         return 1.25
 
 
-def test_band_predict_returns_uploadable_path_artifacts(monkeypatch, tmp_path):
+@pytest.mark.parametrize("coordinates_on_data", [True, False])
+def test_band_predict_returns_uploadable_path_artifacts(monkeypatch, tmp_path, coordinates_on_data):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     model = tmp_path / "model.pth"
@@ -43,6 +52,8 @@ def test_band_predict_returns_uploadable_path_artifacts(monkeypatch, tmp_path):
 
     monkeypatch.setattr(band_module, "TBSystem", FakeTBSystem)
     monkeypatch.setattr(band_module, "generate_work_path", lambda: str(scratch))
+    if not coordinates_on_data:
+        monkeypatch.setattr(FakeBandData, "kpoints", None)
 
     result = band_module._band_predict(
         model_file_path=model,
@@ -57,6 +68,13 @@ def test_band_predict_returns_uploadable_path_artifacts(monkeypatch, tmp_path):
     assert result["band_structure_file_path"].is_file()
     assert isinstance(result["image_file_path"], Path)
     assert result["image_file_path"].is_file()
+    with np.load(result["band_structure_file_path"]) as saved:
+        np.testing.assert_array_equal(saved["kpoints"], FakeBandAccessor.klist)
+        np.testing.assert_array_equal(saved["xlist"], [0.0, 7.5])
+        np.testing.assert_array_equal(saved["labels"], ["G", "X"])
+    gap = band_module._band_gap(result["band_structure_file_path"])
+    assert gap["vbm_kpoint_value"] == [0.125, 0.25, 0.5]
+    assert gap["cbm_kpoint_value"] == [0.0, 0.0, 0.0]
 
 
 def test_calculation_server_uploads_band_npz(monkeypatch, tmp_path):
